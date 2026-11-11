@@ -1,0 +1,23 @@
+{
+  "name": "sepolia-lottery-dapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Decentralized lottery DApp on Ethereum Sepolia: ERC-20 tokens, ERC-721 ticket NFTs and a Vite + ethers.js frontend",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danielopezr/sepolia-lottery-dapp.git"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",
+    "hardhat": "^3.24.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.7.0"
+  }
+}
