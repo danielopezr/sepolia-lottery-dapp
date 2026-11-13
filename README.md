@@ -11,7 +11,7 @@ Sepolia; test ETH has no real value and this must never be deployed to Mainnet.
 | Contract | Standard | Role |
 |---|---|---|
 | `LotteryToken` | ERC-20 | LOT token, sold for test ETH at a fixed price (1 LOT = 0.001 ETH) |
-| `Lottery` | — | Main lottery logic (work in progress) |
+| `Lottery` | — | Main lottery logic: ticket model and pricing (10 LOT per ticket, up to 5 per purchase) |
 
 Built on [OpenZeppelin Contracts 5.7](https://docs.openzeppelin.com/contracts/5.x).
 

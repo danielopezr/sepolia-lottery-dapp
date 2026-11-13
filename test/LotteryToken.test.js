@@ -19,6 +19,13 @@ describe("LotteryToken", function () {
     expect(await token.availableTokens()).to.equal(1_000_000n);
   });
 
+  it("uses 18 decimals and prices LOT in wei", async function () {
+    const { token } = await networkHelpers.loadFixture(deployToken);
+
+    expect(await token.decimals()).to.equal(18n);
+    expect(await token.TOKEN_PRICE()).to.equal(10n ** 15n); // 0.001 ether
+  });
+
   it("sells LOT for the exact ETH price", async function () {
     const { token, buyer } = await networkHelpers.loadFixture(deployToken);
     const cost = (await token.TOKEN_PRICE()) * 5n;
