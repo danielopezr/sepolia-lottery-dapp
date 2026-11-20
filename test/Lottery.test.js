@@ -3,25 +3,46 @@ import { network } from "hardhat";
 
 const { ethers, networkHelpers } = await network.getOrCreate();
 
+const LOT = (amount) => ethers.parseUnits(String(amount), 18);
+
 describe("Lottery", function () {
   async function deployLottery() {
-    const [deployer, player] = await ethers.getSigners();
+    const [deployer, player, otherPlayer] = await ethers.getSigners();
     const token = await ethers.deployContract("LotteryToken");
-    const lottery = await ethers.deployContract("Lottery", [await token.getAddress()]);
-    return { token, lottery, deployer, player };
+    const ticketNFT = await ethers.deployContract("TicketNFT");
+    const lottery = await ethers.deployContract("Lottery", [
+      await token.getAddress(),
+      await ticketNFT.getAddress(),
+    ]);
+    // Same order as on Sepolia: only the lottery may mint tickets.
+    await ticketNFT.transferOwnership(await lottery.getAddress());
+    return { token, ticketNFT, lottery, deployer, player, otherPlayer };
+  }
+
+  /** Buys `tokens` LOT for `signer` and approves the lottery to spend `approved` LOT. */
+  async function fund(token, lottery, signer, tokens, approved = tokens) {
+    const price = await token.TOKEN_PRICE();
+    await token.connect(signer).buyTokens(tokens, { value: price * BigInt(tokens) });
+    await token.connect(signer).approve(await lottery.getAddress(), LOT(approved));
   }
 
   describe("deployment", function () {
-    it("links to the deployed LotteryToken", async function () {
-      const { token, lottery } = await networkHelpers.loadFixture(deployLottery);
+    it("links to the deployed token and ticket NFT", async function () {
+      const { token, ticketNFT, lottery } = await networkHelpers.loadFixture(deployLottery);
 
       expect(await lottery.token()).to.equal(await token.getAddress());
+      expect(await lottery.ticketNFT()).to.equal(await ticketNFT.getAddress());
     });
 
-    it("rejects the zero address as token", async function () {
-      await expect(ethers.deployContract("Lottery", [ethers.ZeroAddress])).to.be.revertedWith(
-        "Invalid token address",
-      );
+    it("rejects zero addresses", async function () {
+      const { token } = await networkHelpers.loadFixture(deployLottery);
+
+      await expect(
+        ethers.deployContract("Lottery", [ethers.ZeroAddress, await token.getAddress()]),
+      ).to.be.revertedWith("Invalid token address");
+      await expect(
+        ethers.deployContract("Lottery", [await token.getAddress(), ethers.ZeroAddress]),
+      ).to.be.revertedWith("Invalid ticket NFT address");
     });
 
     it("starts with no tickets and an empty prize pool", async function () {
@@ -31,14 +52,86 @@ describe("Lottery", function () {
       expect(await lottery.prizePool()).to.equal(0n);
       expect(await lottery.getTickets(player.address)).to.deep.equal([]);
     });
-  });
 
-  describe("ticket price", function () {
-    it("is expressed in LOT base units", async function () {
+    it("prices tickets in LOT base units", async function () {
       const { lottery } = await networkHelpers.loadFixture(deployLottery);
 
       expect(await lottery.TICKET_PRICE_TOKENS()).to.equal(10n);
-      expect(await lottery.ticketPriceInUnits()).to.equal(ethers.parseUnits("10", 18));
+      expect(await lottery.ticketPriceInUnits()).to.equal(LOT(10));
+    });
+  });
+
+  describe("buyTickets", function () {
+    it("charges LOT, mints one NFT per ticket and grows the prize pool", async function () {
+      const { token, ticketNFT, lottery, player } = await networkHelpers.loadFixture(deployLottery);
+      await fund(token, lottery, player, 30);
+
+      const tx = await lottery.connect(player).buyTickets(3);
+
+      await expect(tx).to.emit(lottery, "TicketsPurchased").withArgs(player.address, 3, LOT(30));
+      await expect(tx).to.changeTokenBalances(
+        ethers,
+        token,
+        [player, lottery],
+        [-LOT(30), LOT(30)],
+      );
+
+      expect(await lottery.getTickets(player.address)).to.deep.equal([1n, 2n, 3n]);
+      expect(await lottery.prizePool()).to.equal(LOT(30));
+      expect(await lottery.nextTicketId()).to.equal(4n);
+      for (const id of [1, 2, 3]) {
+        expect(await ticketNFT.ownerOf(id)).to.equal(player.address);
+        const ticket = await lottery.tickets(id);
+        expect(ticket.buyer).to.equal(player.address);
+      }
+    });
+
+    it("keeps numbering tickets across buyers", async function () {
+      const { token, lottery, player, otherPlayer } =
+        await networkHelpers.loadFixture(deployLottery);
+      await fund(token, lottery, player, 20);
+      await fund(token, lottery, otherPlayer, 10);
+
+      await lottery.connect(player).buyTickets(2);
+      await lottery.connect(otherPlayer).buyTickets(1);
+
+      expect(await lottery.getTickets(player.address)).to.deep.equal([1n, 2n]);
+      expect(await lottery.getTickets(otherPlayer.address)).to.deep.equal([3n]);
+    });
+
+    it("rejects zero tickets", async function () {
+      const { lottery, player } = await networkHelpers.loadFixture(deployLottery);
+
+      await expect(lottery.connect(player).buyTickets(0)).to.be.revertedWith(
+        "Must buy at least one ticket",
+      );
+    });
+
+    it("rejects more than 5 tickets in one purchase", async function () {
+      const { token, lottery, player } = await networkHelpers.loadFixture(deployLottery);
+      await fund(token, lottery, player, 60);
+
+      await expect(lottery.connect(player).buyTickets(6)).to.be.revertedWith(
+        "Max 5 tickets per purchase",
+      );
+    });
+
+    it("rejects a buyer without enough LOT", async function () {
+      const { token, lottery, player } = await networkHelpers.loadFixture(deployLottery);
+      await fund(token, lottery, player, 5, 10);
+
+      await expect(lottery.connect(player).buyTickets(1)).to.be.revertedWith(
+        "Insufficient LOT balance",
+      );
+    });
+
+    it("rejects a purchase that was not approved first", async function () {
+      const { token, lottery, player } = await networkHelpers.loadFixture(deployLottery);
+      await fund(token, lottery, player, 20, 10);
+
+      await expect(lottery.connect(player).buyTickets(2)).to.be.revertedWith(
+        "Insufficient allowance",
+      );
     });
   });
 });
