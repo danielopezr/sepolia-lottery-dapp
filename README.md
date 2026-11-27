@@ -32,14 +32,39 @@ How a round works:
 
 Built on [OpenZeppelin Contracts 5.7](https://docs.openzeppelin.com/contracts/5.x).
 
+## Project structure
+
+```
+contracts/   LotteryToken.sol · TicketNFT.sol · Lottery.sol
+test/        Hardhat test suite (Mocha + ethers)
+frontend/    Vite + ethers.js web app that talks to the contracts through MetaMask
+docs/        Deployment guide
+```
+
 ## Getting started
 
-Requirements: Node.js 22 or newer.
+Requirements: Node.js 22 or newer, and MetaMask for the frontend.
 
 ```bash
 npm install
 npm test        # compiles the contracts and runs the test suite
 ```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev     # http://localhost:5173/
+```
+
+Set the deployed contract addresses in `frontend/src/contracts.js`. The app checks that
+MetaMask is on Sepolia, reads balances, tickets, prize pool and winner from the chain, and
+sends the main transactions: buy LOT, approve, buy tickets and, for the owner, draw.
+
+### Deployment
+
+The contracts are deployed from Remix with MetaMask. See [docs/deployment.md](docs/deployment.md).
 
 ## License
 
