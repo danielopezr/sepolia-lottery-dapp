@@ -25,6 +25,20 @@ How a round works:
    **current holder** of the winning ticket NFT. The draw can only happen once and closes
    the round.
 
+## Team improvements
+
+On top of the base lottery built in class, `Lottery` adds two functional improvements:
+
+1. **Pause and resume ticket sales.** The owner can call `pause()` and `unpause()`
+   (OpenZeppelin `Pausable`). While paused, `buyTickets` reverts with `EnforcedPause`;
+   buying LOT and the rest of the contract keep working. `paused()` tells the current state.
+2. **Ticket limit per wallet.** Besides the 5-tickets-per-purchase limit, each wallet can
+   buy at most `MAX_TICKETS_PER_WALLET` (10) tickets in total. `remainingTickets(address)`
+   returns how many it can still buy. The limit counts the original buyer, so transferring a
+   ticket NFT does not free a slot.
+
+Both are covered in `test/LotteryImprovements.test.js`.
+
 > **Randomness disclaimer.** The winner is picked from block data (`prevrandao`,
 > `timestamp`, `number`). This is **not secure**: validators and whoever triggers the draw
 > can influence the result. It is acceptable for this academic project only; a real

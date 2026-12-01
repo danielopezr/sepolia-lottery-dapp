@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {LotteryToken} from "./LotteryToken.sol";
 import {TicketNFT} from "./TicketNFT.sol";
 
@@ -10,16 +11,23 @@ import {TicketNFT} from "./TicketNFT.sol";
  * @title Lottery
  * @notice Sells lottery tickets paid with LOT, mints each ticket as a TicketNFT
  *         and lets the owner draw one winner, who receives the whole prize pool.
+ *
+ *         Team improvements over the base version:
+ *         1. The owner can pause and resume ticket sales (OpenZeppelin Pausable).
+ *         2. Each wallet can buy at most MAX_TICKETS_PER_WALLET tickets in total,
+ *            and `remainingTickets` tells how many it can still buy.
+ *
  * @dev ACADEMIC USE ONLY: the winner is picked with block data, which is NOT a
  *      secure source of randomness. Never use this contract with real money.
  *      This version runs a single round: after the draw, the lottery is closed.
  */
-contract Lottery is Ownable, ReentrancyGuard {
+contract Lottery is Ownable, ReentrancyGuard, Pausable {
     LotteryToken public immutable token;
     TicketNFT public immutable ticketNFT;
 
     uint256 public constant TICKET_PRICE_TOKENS = 10;
     uint256 public constant MAX_TICKETS_PER_PURCHASE = 5;
+    uint256 public constant MAX_TICKETS_PER_WALLET = 10;
 
     /// @notice Number that the next ticket sold will get (tickets start at 1).
     uint256 public nextTicketId = 1;
@@ -67,10 +75,14 @@ contract Lottery is Ownable, ReentrancyGuard {
      * @dev The buyer must first call `approve(lotteryAddress, cost)` on
      *      LotteryToken so this contract can pull the LOT with `transferFrom`.
      */
-    function buyTickets(uint256 quantity) external nonReentrant {
+    function buyTickets(uint256 quantity) external nonReentrant whenNotPaused {
         require(!drawCompleted, "The lottery has already been drawn");
         require(quantity > 0, "Must buy at least one ticket");
         require(quantity <= MAX_TICKETS_PER_PURCHASE, "Max 5 tickets per purchase");
+        require(
+            ticketsByBuyer[msg.sender].length + quantity <= MAX_TICKETS_PER_WALLET,
+            "Wallet ticket limit reached"
+        );
         require(
             ticketNFT.owner() == address(this),
             "TicketNFT ownership must be transferred to the lottery"
@@ -96,6 +108,21 @@ contract Lottery is Ownable, ReentrancyGuard {
     /// @notice Ticket numbers originally bought by `buyer`.
     function getTickets(address buyer) external view returns (uint256[] memory) {
         return ticketsByBuyer[buyer];
+    }
+
+    /// @notice How many more tickets `account` can buy before reaching the wallet limit.
+    function remainingTickets(address account) external view returns (uint256) {
+        return MAX_TICKETS_PER_WALLET - ticketsByBuyer[account].length;
+    }
+
+    /// @notice Stops ticket sales (for example, while something is being checked).
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    /// @notice Resumes ticket sales.
+    function unpause() external onlyOwner {
+        _unpause();
     }
 
     /**
