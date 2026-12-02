@@ -3,24 +3,19 @@
  * Only view / pure functions (reads) are supported here, and the function
  * must really exist in the deployed Solidity contract.
  *
- * Example: a function that counts unique buyers in Lottery would use
- *   enabled: true,
- *   functionName: 'totalParticipants',
- *   signature: 'function totalParticipants() view returns (uint256)',
- *   contract: 'lottery',
- *   argument: 'none',
+ * Texts are keys of src/i18n.js so the panel follows the selected language.
+ * `argument: 'account'` passes the connected wallet; 'none' calls it without arguments.
  *
- * If the function reads data for the connected user, use argument: 'account'
- * and a signature with (address), for example:
- * 'function remainingTickets(address account) view returns (uint256)'
+ * The other improvement (pause / resume sales) needs transactions, so it lives in
+ * the admin panel instead of here.
  */
 export const IMPROVEMENT = {
-  enabled: false, // set to true once the improvement is implemented and deployed
-  title: 'Team improvement',
-  description: 'Describe what the new function computes and why it is useful.',
+  enabled: true,
+  titleKey: 'improvement.capTitle',
+  descriptionKey: 'improvement.capDescription',
+  suffixKey: 'improvement.capSuffix',
   contract: 'lottery', // 'lottery' | 'token' | 'nft'
-  signature: 'function totalParticipants() view returns (uint256)',
-  functionName: 'totalParticipants',
-  argument: 'none', // 'none' | 'account'
-  suffix: 'participants',
+  signature: 'function remainingTickets(address account) view returns (uint256)',
+  functionName: 'remainingTickets',
+  argument: 'account', // 'none' | 'account'
 };

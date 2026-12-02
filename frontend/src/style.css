@@ -716,3 +716,14 @@ footer span {
 .improvement-result { margin-top: 18px; color: #fbdb7b; font-weight: 750; font-size: 19px; overflow-wrap: anywhere; }
 .improvement-btn { width: 210px; flex-shrink: 0; }
 @media (max-width: 720px) { .improvement-panel { display: block; } .improvement-btn { width: 100%; margin-top: 16px; } }
+
+/* Language switch */
+.lang-switch { display: inline-flex; border: 1px solid #3e5575; border-radius: 9px; overflow: hidden; }
+.lang-switch button { border: 0; background: transparent; color: #8ea3be; font-size: 11px; font-weight: 800; padding: 8px 10px; letter-spacing: .08em; }
+.lang-switch button[aria-pressed="true"] { background: #1c3354; color: #f8d479; }
+
+/* Team improvement 1: pause / resume sales */
+.admin-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.admin-actions .btn-draw { margin-top: 0; }
+.admin-actions .btn-outline { font-size: 13px; }
+.is-paused { color: #f2bc86 !important; }

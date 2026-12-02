@@ -49,5 +49,14 @@ export const LOTTERY_ABI = [
   'function getTickets(address buyer) view returns (uint256[])',
   'function buyTickets(uint256 quantity)',
   'function drawWinner()',
+  // Team improvement 1: pause and resume ticket sales.
+  'function paused() view returns (bool)',
+  'function pause()',
+  'function unpause()',
+  // Team improvement 2: ticket limit per wallet.
+  'function MAX_TICKETS_PER_WALLET() view returns (uint256)',
+  'function remainingTickets(address account) view returns (uint256)',
   'error OwnableUnauthorizedAccount(address account)',
+  'error EnforcedPause()',
+  'error ExpectedPause()',
 ];

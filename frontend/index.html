@@ -15,6 +15,9 @@
           <span><strong>LOTTERY</strong><small data-i18n="brand.subtitle">Blockchain Lab · UdeA</small></span>
         </a>
         <div class="header-actions">
+          <div class="lang-switch" role="group" data-i18n-label="lang.switch">
+            <button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+          </div>
           <span class="network-pill" id="networkPill"><span class="status-dot"></span><span id="networkText" data-i18n="network.disconnected">Sepolia · not connected</span></span>
           <button class="btn btn-primary btn-compact" id="btnConnect" type="button" data-i18n="connect.button">Connect MetaMask</button>
         </div>
@@ -48,7 +51,7 @@
             <article class="stat"><span data-i18n="stat.tickets">Tickets sold</span><strong id="totalTickets">—</strong><small data-i18n="stat.ticketsHint">ERC-721 NFTs minted</small></article>
             <article class="stat"><span data-i18n="stat.prize">Prize pool</span><strong id="totalPrize">—</strong><small data-i18n="stat.prizeHint">LOT before the draw</small></article>
           </div>
-          <div class="connection-row"><span class="caption-label" data-i18n="caption.account">ACCOUNT</span><code id="accountText" data-i18n="account.placeholder">Connect MetaMask to start</code><span class="caption-label" data-i18n="caption.round">ROUND</span><strong id="roundStatus" data-i18n="round.unknown">Not checked</strong></div>
+          <div class="connection-row"><span class="caption-label" data-i18n="caption.account">ACCOUNT</span><code id="accountText" data-i18n="account.placeholder">Connect MetaMask to start</code><span class="caption-label" data-i18n="caption.sales">SALES</span><strong id="salesStatus">—</strong><span class="caption-label" data-i18n="caption.round">ROUND</span><strong id="roundStatus" data-i18n="round.unknown">Not checked</strong></div>
         </section>
 
         <section class="laboratory" aria-labelledby="laboratoryTitle">
@@ -80,6 +83,7 @@
               <p data-i18n-html="step3.textHtml"><code>transferFrom</code> charges the LOT; <code>mintTicket</code> mints each NFT.</p>
               <div class="mini-status"><span data-i18n="step3.allowance">Available allowance</span><strong id="allowance">—</strong></div>
               <div class="mini-status"><span data-i18n="step3.cost">Cost of your selection</span><strong id="ticketCost">—</strong></div>
+              <div class="mini-status"><span data-i18n="step3.remaining">Left for your wallet</span><strong id="walletRemaining">—</strong></div>
               <button class="btn btn-action" id="btnBuyTickets" type="button" disabled><span data-i18n="step3.button">2. Buy tickets</span> <span aria-hidden="true">↗</span></button>
             </article>
           </div>
@@ -97,7 +101,11 @@
             <div class="draw-detail"><span data-i18n="draw.ticket">Winning NFT</span><strong id="winnerTicket">—</strong></div>
             <div class="draw-detail"><span data-i18n="draw.address">Winning address</span><code id="winnerAddress">—</code></div>
             <div class="draw-detail"><span data-i18n="draw.prize">Prize paid</span><strong id="paidPrize">—</strong></div>
-            <button class="btn btn-draw" id="btnDraw" type="button" disabled><span data-i18n="draw.button">Run the draw</span> <span>✦</span></button>
+            <div class="draw-detail"><span data-i18n="draw.sales">Ticket sales</span><strong id="adminSalesStatus">—</strong></div>
+            <div class="admin-actions">
+              <button class="btn btn-outline" id="btnPause" type="button" disabled data-i18n="pause.button">Pause sales</button>
+              <button class="btn btn-draw" id="btnDraw" type="button" disabled><span data-i18n="draw.button">Run the draw</span> <span>✦</span></button>
+            </div>
             <p class="admin-note" id="adminNote" data-i18n="admin.connect">Connect the admin account to enable the draw.</p>
           </article>
         </section>

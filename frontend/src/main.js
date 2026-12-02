@@ -1,7 +1,7 @@
 import { BrowserProvider, Contract, formatEther, formatUnits } from 'ethers';
 import { ADDRESSES, SEPOLIA, TOKEN_ABI, NFT_ABI, LOTTERY_ABI } from './contracts.js';
 import { IMPROVEMENT } from './improvement.js';
-import { t, locale, applyTexts } from './i18n.js';
+import { t, locale, applyTexts, setLanguage } from './i18n.js';
 import './style.css';
 
 // Flow: connect → buy LOT → approve → buy tickets → draw.
@@ -16,6 +16,7 @@ const ui = {
   btnApprove: $('btnApprove'),
   btnBuyTickets: $('btnBuyTickets'),
   btnDraw: $('btnDraw'),
+  btnPause: $('btnPause'),
   lotAmount: $('lotAmount'),
   ticketAmount: $('ticketAmount'),
 };
@@ -23,8 +24,9 @@ const ui = {
 let wallet = null;
 let loading = false;
 let txInProgress = false;
-let state = null;
-let connectMode = 'connect'; // 'connect' | 'switch'
+let state = null; // Last snapshot read from the chain.
+let connection = { network: 'network.disconnected', button: 'connect.button', mode: 'connect' };
+let improvementValue = null;
 
 function shorten(address) {
   if (!address || address === ZERO_ADDRESS) return '—';
@@ -60,7 +62,9 @@ function showStatus(message, type = 'info', txHash = null) {
 
 function errorText(error) {
   if (error?.code === 4001 || error?.code === 'ACTION_REJECTED') return t('error.rejected');
-  if (error?.revert?.name === 'OwnableUnauthorizedAccount') return t('error.notOwner');
+  const customError = error?.revert?.name;
+  if (customError === 'OwnableUnauthorizedAccount') return t('error.notOwner');
+  if (customError === 'EnforcedPause') return t('error.paused');
   const reason = error?.revert?.args?.[0] || error?.reason || error?.shortMessage || error?.message;
   if (!reason) return t('error.unknown');
   const message = String(reason);
@@ -68,6 +72,7 @@ function errorText(error) {
   if (/insufficient funds/i.test(message)) return t('error.funds');
   if (/Insufficient allowance/i.test(message)) return t('error.allowance');
   if (/Insufficient LOT balance/i.test(message)) return t('error.balance');
+  if (/Wallet ticket limit reached/i.test(message)) return t('error.walletLimit');
   return message.slice(0, 280);
 }
 
@@ -78,7 +83,7 @@ function linkExplorer() {
 }
 
 function disableActions() {
-  for (const key of ['btnRefresh', 'btnBuyLOT', 'btnApprove', 'btnBuyTickets', 'btnDraw']) {
+  for (const key of ['btnRefresh', 'btnBuyLOT', 'btnApprove', 'btnBuyTickets', 'btnDraw', 'btnPause']) {
     ui[key].disabled = true;
   }
 }
@@ -89,19 +94,22 @@ function updateActions() {
   ui.btnRefresh.disabled = !wallet || txInProgress || loading;
   ui.btnBuyLOT.disabled = !ready || state.drawCompleted;
   const roundOpen = ready && !state.drawCompleted;
-  ui.btnApprove.disabled = !roundOpen;
-  ui.btnBuyTickets.disabled = !roundOpen;
+  const salesOpen = roundOpen && !state.paused;
+  ui.btnApprove.disabled = !salesOpen;
+  ui.btnBuyTickets.disabled = !salesOpen || state.remaining === 0n;
   ui.btnDraw.disabled = !roundOpen || !state.isAdmin || state.totalTickets === 0n;
+  ui.btnPause.disabled = !roundOpen || !state.isAdmin;
 }
 
-function setNetwork(key, connected = false) {
-  $('networkText').textContent = t(key);
-  $('networkPill').classList.toggle('connected', connected);
+function renderConnection() {
+  $('networkText').textContent = t(connection.network);
+  $('networkPill').classList.toggle('connected', connection.network === 'network.connected');
+  ui.btnConnect.textContent = t(connection.button);
 }
 
-function setConnectButton(key, mode = 'connect') {
-  ui.btnConnect.textContent = t(key);
-  connectMode = mode;
+function setConnection(network, button, mode = 'connect') {
+  connection = { network, button, mode };
+  renderConnection();
 }
 
 async function connectWallet(requestAccess = true) {
@@ -125,9 +133,8 @@ async function connectWallet(requestAccess = true) {
     const network = await provider.getNetwork();
     if (network.chainId !== SEPOLIA.chainId) {
       wallet = null;
-      setNetwork('network.wrong');
+      setConnection('network.wrong', 'connect.switch', 'switch');
       showStatus(t('status.wrongNetwork'), 'error');
-      setConnectButton('connect.switch', 'switch');
       return;
     }
     const signer = await provider.getSigner();
@@ -143,8 +150,7 @@ async function connectWallet(requestAccess = true) {
     $('accountText').textContent = account;
     $('accountText').title = account;
     $('accountText').removeAttribute('data-i18n');
-    setNetwork('network.connected', true);
-    setConnectButton('connect.connected');
+    setConnection('network.connected', 'connect.connected');
     await refreshData();
     showStatus(t('status.connected'), 'success');
   } catch (error) {
@@ -171,6 +177,7 @@ async function switchNetwork() {
   }
 }
 
+/** Reads everything the interface shows from the contracts. */
 async function refreshData() {
   if (!wallet || loading || txInProgress) return;
   loading = true;
@@ -179,7 +186,7 @@ async function refreshData() {
     const { account, provider, token, lottery, nft } = wallet;
     const [ethBalance, lotBalance, allowance, decimals, tokenPrice, ticketPrice, maxTickets,
       totalTickets, prizePool, prizePaid, drawCompleted, winningTicket, winner,
-      lotteryOwner, nftOwner, myTickets] = await Promise.all([
+      lotteryOwner, nftOwner, myTickets, paused, maxPerWallet, remaining] = await Promise.all([
       provider.getBalance(account),
       token.balanceOf(account),
       token.allowance(account, ADDRESSES.lottery),
@@ -196,64 +203,23 @@ async function refreshData() {
       lottery.owner(),
       nft.owner(),
       lottery.getTickets(account),
+      lottery.paused(),
+      lottery.MAX_TICKETS_PER_WALLET(),
+      lottery.remainingTickets(account),
     ]);
-    const isAdmin = account.toLowerCase() === lotteryOwner.toLowerCase();
-    state = {
-      tokenPrice, ticketPrice, decimals: Number(decimals), maxTickets: Number(maxTickets),
-      isAdmin, drawCompleted, totalTickets, allowance, lotBalance,
-    };
-
-    $('ethBalance').textContent = `${Number(formatEther(ethBalance)).toFixed(4)} ETH`;
-    $('lotBalance').textContent = `${formatAmount(lotBalance, state.decimals)} LOT`;
-    $('totalTickets').textContent = totalTickets.toString();
-    $('totalPrize').textContent = `${formatAmount(prizePool, state.decimals)} LOT`;
-    $('allowance').textContent = `${formatAmount(allowance, state.decimals)} LOT`;
-    $('roundStatus').textContent = t(drawCompleted ? 'round.closed' : 'round.open');
-    $('winnerTicket').textContent = drawCompleted ? `#${winningTicket}` : t('draw.pending');
-    $('winnerAddress').textContent = drawCompleted ? shorten(winner) : t('draw.pending');
-    $('winnerAddress').title = drawCompleted ? winner : '';
-    $('paidPrize').textContent = drawCompleted
-      ? `${formatAmount(prizePaid, state.decimals)} LOT`
-      : t('draw.pending');
-    $('ticketPriceHint').textContent = t('hint.ticketPrice', {
-      price: formatAmount(ticketPrice, state.decimals),
-      max: maxTickets,
-    });
-    ui.ticketAmount.max = String(maxTickets);
-    $('adminNote').textContent = t(
-      drawCompleted ? 'admin.closed'
-        : !isAdmin ? 'admin.notAdmin'
-          : nftOwner.toLowerCase() !== ADDRESSES.lottery.toLowerCase() ? 'admin.nftOwner'
-            : totalTickets === 0n ? 'admin.noTickets'
-              : 'admin.ready',
-    );
-
     const ids = [...myTickets].map((id) => BigInt(id));
-    $('myTicketsCount').textContent = String(ids.length);
     const holders = await Promise.all(ids.map((id) => nft.ownerOf(id)));
-    const list = $('ticketsList');
-    list.replaceChildren();
-    if (!ids.length) {
-      const p = document.createElement('p');
-      p.className = 'empty-state';
-      p.textContent = t('tickets.empty');
-      list.append(p);
-    } else {
-      ids.forEach((id, i) => {
-        const owned = holders[i].toLowerCase() === account.toLowerCase();
-        const row = document.createElement('div');
-        row.className = 'ticket-row';
-        const title = document.createElement('strong');
-        title.textContent = t('tickets.item', { id });
-        const status = document.createElement('span');
-        status.textContent = owned ? t('tickets.owned') : t('tickets.transferred', { to: shorten(holders[i]) });
-        status.title = holders[i];
-        if (!owned) status.classList.add('transferred');
-        row.append(title, status);
-        list.append(row);
-      });
-    }
-    updateCost();
+    state = {
+      account, ethBalance, lotBalance, allowance, tokenPrice, ticketPrice, totalTickets,
+      prizePool, prizePaid, drawCompleted, winningTicket, winner, paused, remaining,
+      decimals: Number(decimals),
+      maxTickets: Number(maxTickets),
+      maxPerWallet,
+      isAdmin: account.toLowerCase() === lotteryOwner.toLowerCase(),
+      nftReady: nftOwner.toLowerCase() === ADDRESSES.lottery.toLowerCase(),
+      tickets: ids.map((id, i) => ({ id, holder: holders[i] })),
+    };
+    render();
   } catch (error) {
     state = null;
     showStatus(t('status.readFailed', { error: errorText(error) }), 'error');
@@ -261,6 +227,70 @@ async function refreshData() {
     loading = false;
     updateActions();
   }
+}
+
+/** Paints the last snapshot. Also used when the language changes. */
+function render() {
+  renderConnection();
+  renderImprovement();
+  if (!state) return;
+  const s = state;
+  const lot = (amount) => `${formatAmount(amount, s.decimals)} LOT`;
+
+  $('ethBalance').textContent = `${Number(formatEther(s.ethBalance)).toFixed(4)} ETH`;
+  $('lotBalance').textContent = lot(s.lotBalance);
+  $('totalTickets').textContent = s.totalTickets.toString();
+  $('totalPrize').textContent = lot(s.prizePool);
+  $('allowance').textContent = lot(s.allowance);
+  $('roundStatus').textContent = t(s.drawCompleted ? 'round.closed' : 'round.open');
+  const sales = t(s.paused ? 'sales.paused' : 'sales.open');
+  for (const id of ['salesStatus', 'adminSalesStatus']) {
+    $(id).textContent = sales;
+    $(id).classList.toggle('is-paused', s.paused);
+  }
+  ui.btnPause.textContent = t(s.paused ? 'resume.button' : 'pause.button');
+  $('walletRemaining').textContent = t('hint.ofMax', { left: s.remaining, max: s.maxPerWallet });
+  $('winnerTicket').textContent = s.drawCompleted ? `#${s.winningTicket}` : t('draw.pending');
+  $('winnerAddress').textContent = s.drawCompleted ? shorten(s.winner) : t('draw.pending');
+  $('winnerAddress').title = s.drawCompleted ? s.winner : '';
+  $('paidPrize').textContent = s.drawCompleted ? lot(s.prizePaid) : t('draw.pending');
+  $('ticketPriceHint').textContent = t('hint.ticketPrice', {
+    price: formatAmount(s.ticketPrice, s.decimals),
+    max: s.maxTickets,
+  });
+  ui.ticketAmount.max = String(s.maxTickets);
+  $('adminNote').textContent = t(
+    s.drawCompleted ? 'admin.closed'
+      : !s.isAdmin ? 'admin.notAdmin'
+        : !s.nftReady ? 'admin.nftOwner'
+          : s.paused ? 'admin.paused'
+            : s.totalTickets === 0n ? 'admin.noTickets'
+              : 'admin.ready',
+  );
+
+  $('myTicketsCount').textContent = String(s.tickets.length);
+  const list = $('ticketsList');
+  list.replaceChildren();
+  if (!s.tickets.length) {
+    const p = document.createElement('p');
+    p.className = 'empty-state';
+    p.textContent = t('tickets.empty');
+    list.append(p);
+  }
+  for (const { id, holder } of s.tickets) {
+    const owned = holder.toLowerCase() === s.account.toLowerCase();
+    const row = document.createElement('div');
+    row.className = 'ticket-row';
+    const title = document.createElement('strong');
+    title.textContent = t('tickets.item', { id });
+    const status = document.createElement('span');
+    status.textContent = owned ? t('tickets.owned') : t('tickets.transferred', { to: shorten(holder) });
+    status.title = holder;
+    if (!owned) status.classList.add('transferred');
+    row.append(title, status);
+    list.append(row);
+  }
+  updateCost();
 }
 
 function updateCost() {
@@ -300,6 +330,10 @@ async function runTransaction(label, buildTransaction) {
   }
 }
 
+function selectedTickets() {
+  return wholeNumber(ui.ticketAmount.value, state.maxTickets);
+}
+
 async function buyLOT() {
   if (!state) return;
   let amount;
@@ -313,7 +347,7 @@ async function buyLOT() {
 async function approveLOT() {
   if (!state || state.drawCompleted) return;
   let quantity;
-  try { quantity = wholeNumber(ui.ticketAmount.value, state.maxTickets); }
+  try { quantity = selectedTickets(); }
   catch (error) { showStatus(error.message, 'error'); return; }
   const cost = state.ticketPrice * BigInt(quantity);
   await runTransaction(t('tx.approve', { amount: formatAmount(cost, state.decimals) }), () =>
@@ -323,9 +357,14 @@ async function approveLOT() {
 async function buyTickets() {
   if (!state || state.drawCompleted) return;
   let quantity;
-  try { quantity = wholeNumber(ui.ticketAmount.value, state.maxTickets); }
+  try { quantity = selectedTickets(); }
   catch (error) { showStatus(error.message, 'error'); return; }
   const cost = state.ticketPrice * BigInt(quantity);
+  if (state.paused) { showStatus(t('tx.paused'), 'error'); return; }
+  if (BigInt(quantity) > state.remaining) {
+    showStatus(t('tx.walletLimit', { max: state.maxPerWallet, left: state.remaining }), 'error');
+    return;
+  }
   if (state.lotBalance < cost) { showStatus(t('tx.notEnoughLot'), 'error'); return; }
   if (state.allowance < cost) { showStatus(t('tx.notApproved'), 'error'); return; }
   await runTransaction(t('tx.buyTickets', { amount: quantity }), () =>
@@ -338,7 +377,17 @@ async function draw() {
   await runTransaction(t('tx.draw'), () => wallet.lottery.drawWinner());
 }
 
-/** Reads a NEW function added by the team, different from the base functions. */
+/** Team improvement 1: the owner pauses or resumes ticket sales. */
+async function togglePause() {
+  if (!state || !state.isAdmin || state.drawCompleted) return;
+  if (state.paused) {
+    await runTransaction(t('tx.resume'), () => wallet.lottery.unpause());
+  } else {
+    await runTransaction(t('tx.pause'), () => wallet.lottery.pause());
+  }
+}
+
+/** Team improvement 2 (or any read-only improvement configured in src/improvement.js). */
 async function checkImprovement() {
   if (!wallet || !IMPROVEMENT.enabled) return;
   const result = $('improvementResult');
@@ -353,15 +402,11 @@ async function checkImprovement() {
     }
     const contract = new Contract(ADDRESSES[IMPROVEMENT.contract], [IMPROVEMENT.signature], wallet.provider);
     const args = IMPROVEMENT.argument === 'account' ? [wallet.account] : [];
-    const value = await contract[IMPROVEMENT.functionName](...args);
-    // BigInt, bool, address or string: turn it into visible text.
-    const text = typeof value === 'bigint' ? value.toString()
-      : typeof value === 'boolean' ? t(value ? 'improvement.yes' : 'improvement.no')
-        : Array.isArray(value) ? value.map(String).join(', ')
-          : String(value);
-    result.textContent = `${text}${IMPROVEMENT.suffix ? ` ${IMPROVEMENT.suffix}` : ''}`;
+    improvementValue = await contract[IMPROVEMENT.functionName](...args);
+    renderImprovement();
     showStatus(t('improvement.ok'), 'success');
   } catch (error) {
+    improvementValue = null;
     result.textContent = t('improvement.failed');
     showStatus(t('improvement.error', { error: errorText(error) }), 'error');
   } finally {
@@ -369,23 +414,44 @@ async function checkImprovement() {
   }
 }
 
+function renderImprovement() {
+  const result = $('improvementResult');
+  if (improvementValue === null) {
+    result.textContent = t(IMPROVEMENT.enabled ? 'improvement.ready' : 'improvement.pending');
+    return;
+  }
+  const value = improvementValue;
+  // BigInt, bool, address or string: turn it into visible text.
+  const text = typeof value === 'bigint' ? value.toString()
+    : typeof value === 'boolean' ? t(value ? 'improvement.yes' : 'improvement.no')
+      : Array.isArray(value) ? value.map(String).join(', ')
+        : String(value);
+  result.textContent = `${text} ${t(IMPROVEMENT.suffixKey)}`;
+}
+
 function initImprovement() {
-  $('improvementTitle').textContent = IMPROVEMENT.title;
-  $('improvementDescription').textContent = IMPROVEMENT.description;
-  $('improvementResult').textContent = t(IMPROVEMENT.enabled ? 'improvement.ready' : 'improvement.pending');
+  $('improvementTitle').dataset.i18n = IMPROVEMENT.titleKey;
+  $('improvementDescription').dataset.i18n = IMPROVEMENT.descriptionKey;
   ui.btnImprovement.disabled = true;
 }
 
-ui.btnConnect.addEventListener('click', () => (connectMode === 'switch' ? switchNetwork() : connectWallet()));
+ui.btnConnect.addEventListener('click', () => (connection.mode === 'switch' ? switchNetwork() : connectWallet()));
 ui.btnRefresh.addEventListener('click', refreshData);
 ui.btnImprovement.addEventListener('click', checkImprovement);
 ui.btnBuyLOT.addEventListener('click', buyLOT);
 ui.btnApprove.addEventListener('click', approveLOT);
 ui.btnBuyTickets.addEventListener('click', buyTickets);
 ui.btnDraw.addEventListener('click', draw);
+ui.btnPause.addEventListener('click', togglePause);
 ui.lotAmount.addEventListener('input', updateCost);
 ui.ticketAmount.addEventListener('input', updateCost);
 $('closeToast').addEventListener('click', () => { $('statusToast').hidden = true; });
+for (const button of document.querySelectorAll('[data-lang]')) {
+  button.addEventListener('click', () => {
+    setLanguage(button.dataset.lang);
+    render();
+  });
+}
 
 if (window.ethereum?.on) {
   window.ethereum.on('accountsChanged', (accounts) => {
@@ -393,18 +459,21 @@ if (window.ethereum?.on) {
       wallet = null;
       state = null;
       disableActions();
-      $('accountText').textContent = t('account.placeholder');
+      $('accountText').dataset.i18n = 'account.placeholder';
+      applyTexts();
       showStatus(t('status.disconnected'), 'info');
       return;
     }
+    improvementValue = null;
     connectWallet(false);
   });
   // ethers recommends recreating the provider when the chain changes.
   window.ethereum.on('chainChanged', () => window.location.reload());
 }
 
-applyTexts();
-linkExplorer();
 initImprovement();
+applyTexts();
+render();
+linkExplorer();
 disableActions();
 // No automatic connection: each user decides when to authorize their wallet.
