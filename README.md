@@ -6,6 +6,8 @@ ERC-20 token (LOT) with test ETH and use it to buy lottery tickets.
 Academic project for the Blockchain course at Universidad de Antioquia. It only runs on
 Sepolia; test ETH has no real value and this must never be deployed to Mainnet.
 
+![Sepolia Lottery frontend](docs/screenshot.jpg)
+
 ## Contracts
 
 | Contract | Standard | Role |
@@ -52,7 +54,7 @@ Built on [OpenZeppelin Contracts 5.7](https://docs.openzeppelin.com/contracts/5.
 contracts/   LotteryToken.sol · TicketNFT.sol · Lottery.sol
 test/        Hardhat test suite (Mocha + ethers)
 frontend/    Vite + ethers.js web app that talks to the contracts through MetaMask
-docs/        Deployment guide
+docs/        Deployment guide and screenshot
 ```
 
 ## Getting started
@@ -74,7 +76,13 @@ npm run dev     # http://localhost:5173/
 
 Set the deployed contract addresses in `frontend/src/contracts.js`. The app checks that
 MetaMask is on Sepolia, reads balances, tickets, prize pool and winner from the chain, and
-sends the main transactions: buy LOT, approve, buy tickets and, for the owner, draw.
+sends the main transactions: buy LOT, approve, buy tickets and, for the owner, pause or
+resume sales and run the draw.
+
+The interface is available in English and Spanish (EN/ES switch in the header). The
+"Team improvements" section shows both improvements: the owner's pause/resume control and
+the ticket limit per wallet, read on-chain with `remainingTickets` (configured in
+`frontend/src/improvement.js`).
 
 ### Deployment
 

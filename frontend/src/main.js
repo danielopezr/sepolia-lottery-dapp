@@ -1,12 +1,16 @@
+import '@fontsource-variable/space-grotesk';
+import '@fontsource-variable/inter';
 import { BrowserProvider, Contract, formatEther, formatUnits } from 'ethers';
 import { ADDRESSES, SEPOLIA, TOKEN_ABI, NFT_ABI, LOTTERY_ABI } from './contracts.js';
 import { IMPROVEMENT } from './improvement.js';
 import { t, locale, applyTexts, setLanguage } from './i18n.js';
+import { celebrate } from './confetti.js';
 import './style.css';
 
 // Flow: connect → buy LOT → approve → buy tickets → draw.
 // Private keys are never handled here: MetaMask signs every transaction.
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const TOAST_ICONS = { info: 'i', success: '✓', error: '!' };
 const $ = (id) => document.getElementById(id);
 const ui = {
   btnImprovement: $('btnImprovement'),
@@ -27,6 +31,8 @@ let txInProgress = false;
 let state = null; // Last snapshot read from the chain.
 let connection = { network: 'network.disconnected', button: 'connect.button', mode: 'connect' };
 let improvementValue = null;
+let shownJackpot = null;
+let toastTimer = null;
 
 function shorten(address) {
   if (!address || address === ZERO_ADDRESS) return '—';
@@ -54,10 +60,14 @@ function showStatus(message, type = 'info', txHash = null) {
   const toast = $('statusToast');
   toast.hidden = false;
   toast.className = `toast ${type}`;
+  $('toastIcon').textContent = TOAST_ICONS[type] ?? TOAST_ICONS.info;
   $('toastMessage').textContent = message;
   const link = $('toastLink');
   link.hidden = !txHash;
   if (txHash) link.href = `${SEPOLIA.explorer}/tx/${txHash}`;
+  // Success messages close by themselves; errors stay until the user closes them.
+  clearTimeout(toastTimer);
+  if (type === 'success') toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
 }
 
 function errorText(error) {
@@ -147,8 +157,6 @@ async function connectWallet(requestAccess = true) {
     if (codes.some((code) => code === '0x')) throw new Error(t('status.noContract'));
 
     wallet = { provider, signer, account, token, nft, lottery };
-    $('accountText').textContent = account;
-    $('accountText').title = account;
     $('accountText').removeAttribute('data-i18n');
     setConnection('network.connected', 'connect.connected');
     await refreshData();
@@ -211,10 +219,9 @@ async function refreshData() {
     const holders = await Promise.all(ids.map((id) => nft.ownerOf(id)));
     state = {
       account, ethBalance, lotBalance, allowance, tokenPrice, ticketPrice, totalTickets,
-      prizePool, prizePaid, drawCompleted, winningTicket, winner, paused, remaining,
+      prizePool, prizePaid, drawCompleted, winningTicket, winner, paused, remaining, maxPerWallet,
       decimals: Number(decimals),
       maxTickets: Number(maxTickets),
-      maxPerWallet,
       isAdmin: account.toLowerCase() === lotteryOwner.toLowerCase(),
       nftReady: nftOwner.toLowerCase() === ADDRESSES.lottery.toLowerCase(),
       tickets: ids.map((id, i) => ({ id, holder: holders[i] })),
@@ -229,6 +236,33 @@ async function refreshData() {
   }
 }
 
+/** Counts the jackpot up (or down) to its new value. */
+function animateJackpot(amount, decimals) {
+  const el = $('jackpotAmount');
+  const target = Number(formatUnits(amount, decimals));
+  const finalText = formatAmount(amount, decimals);
+  const from = shownJackpot ?? 0;
+  shownJackpot = target;
+  if (from === target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = finalText;
+    return;
+  }
+  const card = el.closest('.jackpot-card');
+  card.classList.remove('bump');
+  void card.offsetWidth; // Restart the CSS animation.
+  card.classList.add('bump');
+  const start = performance.now();
+  const duration = 1100;
+  const step = (now) => {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - (1 - progress) ** 3;
+    el.textContent = Math.round(from + (target - from) * eased).toLocaleString(locale());
+    if (progress < 1) requestAnimationFrame(step);
+    else el.textContent = finalText;
+  };
+  requestAnimationFrame(step);
+}
+
 /** Paints the last snapshot. Also used when the language changes. */
 function render() {
   renderConnection();
@@ -236,29 +270,61 @@ function render() {
   if (!state) return;
   const s = state;
   const lot = (amount) => `${formatAmount(amount, s.decimals)} LOT`;
+  const salesState = s.drawCompleted ? 'closed' : s.paused ? 'paused' : 'open';
 
-  $('ethBalance').textContent = `${Number(formatEther(s.ethBalance)).toFixed(4)} ETH`;
+  // Jackpot card
+  animateJackpot(s.drawCompleted ? s.prizePaid : s.prizePool, s.decimals);
+  $('jackpotLabel').textContent = t(s.drawCompleted ? 'jackpot.paidLabel' : 'jackpot.label');
+  $('jackpotMeta').textContent = s.drawCompleted ? t('jackpot.won', { id: s.winningTicket })
+    : s.totalTickets === 0n ? t('jackpot.empty')
+      : t('jackpot.meta', { tickets: s.totalTickets });
+  $('roundBadge').textContent = t(`badge.${salesState}`);
+  $('roundBadge').dataset.state = salesState;
+
+  // Stats and account bar
+  $('ethBalance').textContent = `${Number(formatEther(s.ethBalance)).toLocaleString(locale(), {
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
+  })} ETH`;
   $('lotBalance').textContent = lot(s.lotBalance);
   $('totalTickets').textContent = s.totalTickets.toString();
-  $('totalPrize').textContent = lot(s.prizePool);
-  $('allowance').textContent = lot(s.allowance);
+  $('myTicketsStat').textContent = String(s.tickets.length);
+  $('myTicketsHint').textContent = t('stat.myTicketsHint', { left: s.remaining });
+  $('accountText').textContent = s.account;
+  $('accountText').title = s.account;
   $('roundStatus').textContent = t(s.drawCompleted ? 'round.closed' : 'round.open');
-  const sales = t(s.paused ? 'sales.paused' : 'sales.open');
-  for (const id of ['salesStatus', 'adminSalesStatus']) {
-    $(id).textContent = sales;
-    $(id).classList.toggle('is-paused', s.paused);
-  }
-  ui.btnPause.textContent = t(s.paused ? 'resume.button' : 'pause.button');
+  $('salesStatus').textContent = t(`sales.${salesState}`);
+  $('salesStatus').classList.toggle('is-paused', s.paused && !s.drawCompleted);
+
+  // Steps: mark what is done and highlight the next one.
+  const hasTickets = s.tickets.length > 0;
+  const done = [s.lotBalance > 0n || hasTickets, s.allowance > 0n || hasTickets, hasTickets];
+  const next = s.drawCompleted ? -1 : done.indexOf(false);
+  ['step1', 'step2', 'step3'].forEach((id, i) => {
+    $(id).classList.toggle('is-done', done[i]);
+    $(id).classList.toggle('is-next', i === next);
+  });
+  $('allowance').textContent = lot(s.allowance);
   $('walletRemaining').textContent = t('hint.ofMax', { left: s.remaining, max: s.maxPerWallet });
-  $('winnerTicket').textContent = s.drawCompleted ? `#${s.winningTicket}` : t('draw.pending');
-  $('winnerAddress').textContent = s.drawCompleted ? shorten(s.winner) : t('draw.pending');
-  $('winnerAddress').title = s.drawCompleted ? s.winner : '';
-  $('paidPrize').textContent = s.drawCompleted ? lot(s.prizePaid) : t('draw.pending');
   $('ticketPriceHint').textContent = t('hint.ticketPrice', {
     price: formatAmount(s.ticketPrice, s.decimals),
     max: s.maxTickets,
   });
   ui.ticketAmount.max = String(s.maxTickets);
+
+  // Draw panel
+  $('winnerTicket').textContent = s.drawCompleted ? `#${s.winningTicket}` : t('draw.pending');
+  $('winnerAddress').textContent = s.drawCompleted ? shorten(s.winner) : t('draw.pending');
+  $('winnerAddress').title = s.drawCompleted ? s.winner : '';
+  $('paidPrize').textContent = s.drawCompleted ? lot(s.prizePaid) : t('draw.pending');
+  $('winnerBanner').hidden = !s.drawCompleted;
+  if (s.drawCompleted) {
+    const mine = s.winner.toLowerCase() === s.account.toLowerCase();
+    $('winnerBannerText').textContent = t(mine ? 'winner.you' : 'winner.text', {
+      id: s.winningTicket,
+      prize: lot(s.prizePaid),
+    });
+  }
   $('adminNote').textContent = t(
     s.drawCompleted ? 'admin.closed'
       : !s.isAdmin ? 'admin.notAdmin'
@@ -268,29 +334,65 @@ function render() {
               : 'admin.ready',
   );
 
+  // Improvement 1: pause / resume sales
+  $('pauseState').dataset.state = salesState;
+  $('pauseStateText').textContent = t(`sales.${salesState}`);
+  ui.btnPause.textContent = t(s.paused ? 'resume.button' : 'pause.button');
+  $('pauseNote').textContent = t(
+    s.drawCompleted ? 'improvement.pauseClosed' : s.isAdmin ? 'improvement.pauseAdmin' : 'improvement.pauseAdminOnly',
+  );
+
+  // Improvement 2: ticket limit per wallet
+  const used = s.maxPerWallet - s.remaining;
+  $('capBar').style.width = `${Number((used * 100n) / s.maxPerWallet)}%`;
+  $('capBar').parentElement.classList.toggle('is-full', s.remaining === 0n);
+  $('capText').textContent = t('improvement.capMeter', { used, max: s.maxPerWallet });
+
+  renderTickets(s);
+  updateCost();
+}
+
+function renderTickets(s) {
   $('myTicketsCount').textContent = String(s.tickets.length);
   const list = $('ticketsList');
   list.replaceChildren();
   if (!s.tickets.length) {
     const p = document.createElement('p');
-    p.className = 'empty-state';
+    p.className = 'empty';
     p.textContent = t('tickets.empty');
     list.append(p);
   }
   for (const { id, holder } of s.tickets) {
     const owned = holder.toLowerCase() === s.account.toLowerCase();
-    const row = document.createElement('div');
-    row.className = 'ticket-row';
-    const title = document.createElement('strong');
-    title.textContent = t('tickets.item', { id });
+    const won = s.drawCompleted && id === s.winningTicket;
+    const ticket = document.createElement('div');
+    ticket.className = 'ticket';
+    ticket.classList.toggle('is-winner', won);
+    ticket.classList.toggle('is-transferred', !owned);
+    ticket.setAttribute('aria-label', t('tickets.item', { id }));
+
+    const main = document.createElement('div');
+    main.className = 'ticket-main';
+    const label = document.createElement('span');
+    label.className = 'ticket-label';
+    label.textContent = t('tickets.label');
+    const number = document.createElement('strong');
+    number.className = 'ticket-number';
+    number.textContent = `#${String(id).padStart(3, '0')}`;
     const status = document.createElement('span');
-    status.textContent = owned ? t('tickets.owned') : t('tickets.transferred', { to: shorten(holder) });
+    status.className = 'ticket-status';
+    status.textContent = won ? t('tickets.winner')
+      : owned ? t('tickets.owned') : t('tickets.transferred', { to: shorten(holder) });
     status.title = holder;
-    if (!owned) status.classList.add('transferred');
-    row.append(title, status);
-    list.append(row);
+    main.append(label, number, status);
+
+    const stub = document.createElement('span');
+    stub.className = 'ticket-stub';
+    stub.setAttribute('aria-hidden', 'true');
+    stub.textContent = '★';
+    ticket.append(main, stub);
+    list.append(ticket);
   }
-  updateCost();
 }
 
 function updateCost() {
@@ -298,7 +400,7 @@ function updateCost() {
   try {
     const amount = wholeNumber(ui.lotAmount.value);
     const cost = state.tokenPrice * BigInt(amount);
-    $('ethPriceHint').textContent = t('hint.lotCost', { amount, eth: formatEther(cost) });
+    $('ethPriceHint').textContent = t('hint.lotCost', { amount, eth: formatAmount(cost) });
   } catch {
     $('ethPriceHint').textContent = t('hint.lotInvalid');
   }
@@ -311,10 +413,12 @@ function updateCost() {
   }
 }
 
+/** Sends one transaction, reports its progress and returns true when it is confirmed. */
 async function runTransaction(label, buildTransaction) {
-  if (!wallet || txInProgress) return;
+  if (!wallet || txInProgress) return false;
   txInProgress = true;
   updateActions();
+  let confirmed = false;
   try {
     showStatus(t('tx.confirm', { label }));
     const tx = await buildTransaction();
@@ -322,12 +426,14 @@ async function runTransaction(label, buildTransaction) {
     const receipt = await tx.wait();
     if (!receipt || receipt.status !== 1) throw new Error(t('tx.failed'));
     showStatus(t('tx.confirmed', { label }), 'success', tx.hash);
+    confirmed = true;
   } catch (error) {
     showStatus(`${label}: ${errorText(error)}`, 'error');
   } finally {
     txInProgress = false;
     await refreshData();
   }
+  return confirmed;
 }
 
 function selectedTickets() {
@@ -367,14 +473,16 @@ async function buyTickets() {
   }
   if (state.lotBalance < cost) { showStatus(t('tx.notEnoughLot'), 'error'); return; }
   if (state.allowance < cost) { showStatus(t('tx.notApproved'), 'error'); return; }
-  await runTransaction(t('tx.buyTickets', { amount: quantity }), () =>
+  const bought = await runTransaction(t('tx.buyTickets', { amount: quantity }), () =>
     wallet.lottery.buyTickets(BigInt(quantity)));
+  if (bought) celebrate({ particles: 70, duration: 2200 });
 }
 
 async function draw() {
   if (!state || !state.isAdmin || state.drawCompleted || state.totalTickets === 0n) return;
   if (!window.confirm(t('draw.confirm'))) return;
-  await runTransaction(t('tx.draw'), () => wallet.lottery.drawWinner());
+  const drawn = await runTransaction(t('tx.draw'), () => wallet.lottery.drawWinner());
+  if (drawn) celebrate({ particles: 220, duration: 4200 });
 }
 
 /** Team improvement 1: the owner pauses or resumes ticket sales. */
@@ -418,6 +526,7 @@ function renderImprovement() {
   const result = $('improvementResult');
   if (improvementValue === null) {
     result.textContent = t(IMPROVEMENT.enabled ? 'improvement.ready' : 'improvement.pending');
+    result.classList.remove('has-value');
     return;
   }
   const value = improvementValue;
@@ -427,11 +536,12 @@ function renderImprovement() {
       : Array.isArray(value) ? value.map(String).join(', ')
         : String(value);
   result.textContent = `${text} ${t(IMPROVEMENT.suffixKey)}`;
+  result.classList.add('has-value');
 }
 
 function initImprovement() {
   $('improvementTitle').dataset.i18n = IMPROVEMENT.titleKey;
-  $('improvementDescription').dataset.i18n = IMPROVEMENT.descriptionKey;
+  $('improvementDescription').dataset.i18nHtml = IMPROVEMENT.descriptionKey;
   ui.btnImprovement.disabled = true;
 }
 

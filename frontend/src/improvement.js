@@ -12,7 +12,7 @@
 export const IMPROVEMENT = {
   enabled: true,
   titleKey: 'improvement.capTitle',
-  descriptionKey: 'improvement.capDescription',
+  descriptionKey: 'improvement.capDescriptionHtml', // may contain <code> markup
   suffixKey: 'improvement.capSuffix',
   contract: 'lottery', // 'lottery' | 'token' | 'nft'
   signature: 'function remainingTickets(address account) view returns (uint256)',
