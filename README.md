@@ -27,7 +27,7 @@ How a round works:
    **current holder** of the winning ticket NFT. The draw can only happen once and closes
    the round.
 
-## Team improvements
+## Improvements
 
 On top of the base lottery built in class, `Lottery` adds two functional improvements:
 
@@ -80,13 +80,23 @@ sends the main transactions: buy LOT, approve, buy tickets and, for the owner, p
 resume sales and run the draw.
 
 The interface is available in English and Spanish (EN/ES switch in the header). The
-"Team improvements" section shows both improvements: the owner's pause/resume control and
+"Improvements" section shows both improvements: the owner's pause/resume control and
 the ticket limit per wallet, read on-chain with `remainingTickets` (configured in
 `frontend/src/improvement.js`).
 
 ### Deployment
 
-The contracts are deployed from Remix with MetaMask. See [docs/deployment.md](docs/deployment.md).
+The contracts are deployed on Sepolia (chain id `11155111`):
+
+| Contract | Address |
+|---|---|
+| `LotteryToken` (LOT) | [`0xa627aB58De9149833F6154033Ec18D4F07A12F79`](https://sepolia.etherscan.io/address/0xa627aB58De9149833F6154033Ec18D4F07A12F79) |
+| `TicketNFT` (TIX) | [`0x5Cd9f1C359125D5B48D8eF8bAd3F3270c74ce832`](https://sepolia.etherscan.io/address/0x5Cd9f1C359125D5B48D8eF8bAd3F3270c74ce832) |
+| `Lottery` | [`0x3e481283D7D8f2565860ce8e7C1Bc439c3cec777`](https://sepolia.etherscan.io/address/0x3e481283D7D8f2565860ce8e7C1Bc439c3cec777) |
+
+`TicketNFT` is owned by `Lottery`, so only the lottery can mint tickets. The contracts were
+deployed from Remix with MetaMask; see [docs/deployment.md](docs/deployment.md) to deploy
+your own set.
 
 ## License
 

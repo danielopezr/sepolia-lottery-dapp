@@ -12,7 +12,7 @@ import {TicketNFT} from "./TicketNFT.sol";
  * @notice Sells lottery tickets paid with LOT, mints each ticket as a TicketNFT
  *         and lets the owner draw one winner, who receives the whole prize pool.
  *
- *         Team improvements over the base version:
+ *         Improvements over the base version:
  *         1. The owner can pause and resume ticket sales (OpenZeppelin Pausable).
  *         2. Each wallet can buy at most MAX_TICKETS_PER_WALLET tickets in total,
  *            and `remainingTickets` tells how many it can still buy.

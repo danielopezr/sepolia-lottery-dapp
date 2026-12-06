@@ -542,7 +542,7 @@ code {
 .winner-banner strong { color: #fde68a; font-family: var(--font-display); font-size: 18px; }
 .winner-banner p { font-size: 14px; }
 
-/* ---------- Team improvements ---------- */
+/* ---------- Improvements ---------- */
 .improvements { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .improvement { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
 .improvement::after {

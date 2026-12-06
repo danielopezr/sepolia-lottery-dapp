@@ -1,5 +1,5 @@
 /**
- * PANEL THAT SHOWS ONE OF THE TEAM'S OWN IMPROVEMENTS.
+ * PANEL THAT SHOWS ONE OF THE PROJECT'S OWN IMPROVEMENTS.
  * Only view / pure functions (reads) are supported here, and the function
  * must really exist in the deployed Solidity contract.
  *

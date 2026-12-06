@@ -1,5 +1,5 @@
 /**
- * PUBLIC CONTRACT ADDRESSES — replace the three zero addresses after deploying to Sepolia.
+ * PUBLIC CONTRACT ADDRESSES of the Sepolia deployment (see docs/deployment.md).
  * These are contract addresses, not transaction hashes.
  * Never put private keys or seed phrases in this file.
  */
@@ -11,9 +11,9 @@ export const SEPOLIA = {
 };
 
 export const ADDRESSES = {
-  token: '0x0000000000000000000000000000000000000000', // LotteryToken
-  nft: '0x0000000000000000000000000000000000000000', // TicketNFT
-  lottery: '0x0000000000000000000000000000000000000000', // Lottery
+  token: '0xa627aB58De9149833F6154033Ec18D4F07A12F79', // LotteryToken
+  nft: '0x5Cd9f1C359125D5B48D8eF8bAd3F3270c74ce832', // TicketNFT
+  lottery: '0x3e481283D7D8f2565860ce8e7C1Bc439c3cec777', // Lottery
 };
 
 /**
@@ -49,11 +49,11 @@ export const LOTTERY_ABI = [
   'function getTickets(address buyer) view returns (uint256[])',
   'function buyTickets(uint256 quantity)',
   'function drawWinner()',
-  // Team improvement 1: pause and resume ticket sales.
+  // Improvement 1: pause and resume ticket sales.
   'function paused() view returns (bool)',
   'function pause()',
   'function unpause()',
-  // Team improvement 2: ticket limit per wallet.
+  // Improvement 2: ticket limit per wallet.
   'function MAX_TICKETS_PER_WALLET() view returns (uint256)',
   'function remainingTickets(address account) view returns (uint256)',
   'error OwnableUnauthorizedAccount(address account)',

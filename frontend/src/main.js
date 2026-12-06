@@ -485,7 +485,7 @@ async function draw() {
   if (drawn) celebrate({ particles: 220, duration: 4200 });
 }
 
-/** Team improvement 1: the owner pauses or resumes ticket sales. */
+/** Improvement 1: the owner pauses or resumes ticket sales. */
 async function togglePause() {
   if (!state || !state.isAdmin || state.drawCompleted) return;
   if (state.paused) {
@@ -495,7 +495,7 @@ async function togglePause() {
   }
 }
 
-/** Team improvement 2 (or any read-only improvement configured in src/improvement.js). */
+/** Improvement 2 (or any read-only improvement configured in src/improvement.js). */
 async function checkImprovement() {
   if (!wallet || !IMPROVEMENT.enabled) return;
   const result = $('improvementResult');
